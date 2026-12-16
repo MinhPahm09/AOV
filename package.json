@@ -1,0 +1,8 @@
+{
+  "name": "support-to-the-top-aov",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}
