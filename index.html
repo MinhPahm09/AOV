@@ -88,8 +88,8 @@
 <div class="modal-backdrop" id="authModal"><div class="modal">
  <div class="modal-head"><h2 id="authTitle">ĐĂNG NHẬP</h2><button class="close" onclick="closeAuth()">×</button></div>
  <div class="tabs"><button class="btn active" id="loginTab" onclick="switchAuth('login')">Đăng nhập</button><button class="btn" id="registerTab" onclick="switchAuth('register')">Tạo tài khoản</button></div>
- <form id="authForm"><div class="field"><label>Tên tài khoản</label><input id="authUser" required minlength="3" maxlength="24" autocomplete="username"></div><div class="field"><label>Mật khẩu</label><input id="authPass" type="password" required minlength="4" autocomplete="current-password"></div><button class="btn primary" id="authSubmit" style="width:100%">ĐĂNG NHẬP</button></form>
- <p style="font-size:9px;color:var(--muted);line-height:1.7;margin:14px 0 0">Tài khoản demo được lưu trên trình duyệt hiện tại bằng localStorage. Không dùng mật khẩu thật hoặc thông tin cá nhân nhạy cảm.</p>
+ <form id="authForm"><div class="field"><label>Tên tài khoản</label><input id="authUser" required minlength="3" maxlength="24" pattern="[A-Za-z0-9._-]{3,24}" title="3–24 ký tự: chữ không dấu, số, dấu chấm, gạch dưới, gạch ngang" autocomplete="username"></div><div class="field"><label>Mật khẩu</label><input id="authPass" type="password" required minlength="6" autocomplete="current-password"></div><button class="btn primary" id="authSubmit" style="width:100%">ĐĂNG NHẬP</button></form>
+ <p id="authNote" style="font-size:9px;color:var(--muted);line-height:1.7;margin:14px 0 0">Tài khoản demo được lưu trên trình duyệt hiện tại bằng localStorage. Không dùng mật khẩu thật hoặc thông tin cá nhân nhạy cảm.</p>
  </div></div>
 <div class="toast" id="toast"></div>
 <script>
@@ -144,23 +144,65 @@ const pic=(src,alt)=>`<img src="${src}" alt="${alt}" loading="lazy" onerror="thi
 const itemGlyph=n=>/Giày/.test(n)?'👢':/Khiên/.test(n)?'🛡️':/Huân Chương/.test(n)?'🎖️':/Mở Trói/.test(n)?'⛓️':/Đao|Kiếm|Gươm/.test(n)?'🗡️':/Giáp/.test(n)?'🥋':'💠';
 function renderHeroArt(){const h=heroes.find(x=>x.name===selectedHero);$('heroArt').innerHTML=`<div class="hero-splash">${pic(heroImg(h.name),h.name)}</div><div class="crest">SP</div><div class="art-caption">VISION • PROTECTION • INITIATION</div><div class="art-name">${h.name}</div>`}
 const getUsers=()=>JSON.parse(localStorage.getItem('stt_users')||'{}');
-const getVotes=()=>JSON.parse(localStorage.getItem('stt_votes')||'{}');
+/* ===== ĐỒNG BỘ QUA NETLIFY (/api) — nếu không có máy chủ thì tự chuyển về chế độ lưu trên trình duyệt ===== */
+let ONLINE=false, liveVotes={}, session=null;
+try{session=JSON.parse(localStorage.getItem('stt_session')||'null')}catch{}
+async function api(path,body){
+  const r=await fetch('/api/'+path,{method:body?'POST':'GET',cache:'no-store',headers:{'content-type':'application/json',...(session?{authorization:'Bearer '+session.token}:{})},body:body?JSON.stringify(body):undefined});
+  const d=await r.json().catch(()=>null);
+  if(!d)throw new Error('Máy chủ không phản hồi');
+  if(!r.ok){const e=new Error(d.error||('Lỗi '+r.status));e.status=r.status;throw e}
+  return d;
+}
+async function refreshVotes(){try{liveVotes=await api('votes');ONLINE=true;renderBuilds();renderTips()}catch(e){if(ONLINE)console.warn(e)}}
+function getVotes(){
+  if(!ONLINE)return JSON.parse(localStorage.getItem('stt_votes')||'{}');
+  const out={};
+  for(const [key,byUser] of Object.entries(liveVotes||{})){
+    const v={like:0,dislike:0};
+    for(const t of Object.values(byUser||{}))if(t==='like'||t==='dislike')v[t]++;
+    if(session&&currentUser&&byUser[session.id])v[currentUser]=byUser[session.id];
+    out[key]=v;
+  }
+  return out;
+}
 const getSubs=()=>JSON.parse(localStorage.getItem('stt_subs')||'[]');
 function toast(msg){$('toast').textContent=msg;$('toast').classList.add('show');setTimeout(()=>$('toast').classList.remove('show'),2600)}
 function renderHeroes(){const q=$('heroSearch').value.toLowerCase();$('heroGrid').innerHTML=heroes.filter(h=>h.name.toLowerCase().includes(q)).map(h=>`<button class="hero-card ${h.name===selectedHero?'active':''}" onclick="selectHero('${h.name}')"><div class="hero-avatar pic"><span class="fb">${h.icon}</span>${pic(heroImg(h.name),h.name)}</div><b>${h.name}</b><small>${h.role.split('•')[0].trim()}</small></button>`).join('')}
 function selectHero(name){selectedHero=name;renderHeroes();renderHeroArt();renderProfile();renderBuilds();renderTips()}
 function renderProfile(){const h=heroes.find(x=>x.name===selectedHero);$('profile').innerHTML=`<div class="profile-main"><div class="profile-bg">${pic(heroImg(h.name),"")}</div><div class="profile-title"><div class="portrait pic"><span class="fb">${h.icon}</span>${pic(heroImg(h.name),h.name)}</div><div><h3>${h.name}</h3><div class="role">${h.role.toUpperCase()}</div></div></div><p class="profile-desc">${h.desc}</p><div class="chips"><span class="chip">VỊ TRÍ: TRỢ THỦ</span><span class="chip">ĐỌC BẢN ĐỒ</span><span class="chip">PHỐI HỢP ĐỒNG ĐỘI</span></div></div><div class="skill-panel"><h3>✦ BỘ KỸ NĂNG</h3><div class="skill-list">${h.skills.map(s=>`<div class="skill"><b>${s[0]}</b><p>${s[1]}</p></div>`).join('')}</div></div>`}
 function renderBuilds(){const votes=getVotes();$('buildGrid').innerHTML=buildTemplates.map((b,i)=>{const key=selectedHero+'-b'+i,v=votes[key]||{like:0,dislike:0},mine=currentUser&&v[currentUser];return `<article class="build-card"><div class="build-top"><div><h3>${i+1}. ${b.name}</h3><p>${b.desc}</p></div><span class="purpose ${b.gold?'gold':''}">${b.tag}</span></div><div class="items">${b.items.map((it,j)=>`<div class="item" title="${it}"><div class="item-icon pic"><span class="item-no">${j+1}</span><span class="fb">${itemGlyph(it)}</span>${pic(itemImg(it),it)}</div><span>${it}</span></div>`).join('')}</div><div class="build-foot"><span class="source">Build tham khảo • ${selectedHero}</span><div class="vote"><button class="${mine==='like'?'chosen':''}" onclick="vote('${key}','like')">👍 ${v.like||0}</button><button class="${mine==='dislike'?'chosen':''}" onclick="vote('${key}','dislike')">👎 ${v.dislike||0}</button></div></div></article>`}).join('')}
-function renderTips(){const extra=heroSpecific[selectedHero]||'Luôn ưu tiên bảo vệ đồng đội chủ lực và giữ vị trí phù hợp với tầm kỹ năng của bạn.';const tips=generalTips.slice(0,9).concat([['Mẹo riêng cho '+selectedHero,extra]]);$('tipsGrid').innerHTML=tips.map((t,i)=>`<article class="tip-card"><div class="tip-no">${String(i+1).padStart(2,'0')}</div><div><h4>${t[0]}</h4><p>${t[1]}</p></div><div class="tip-actions"><div class="vote"><button onclick="vote('${selectedHero}-t${i}','like')">👍</button><button onclick="vote('${selectedHero}-t${i}','dislike')">👎</button></div></div></article>`).join('')}
-function vote(key,type){if(!currentUser){toast('Bạn cần đăng nhập để bình chọn.');openAuth('login');return}let all=getVotes(),v=all[key]||{like:0,dislike:0};let old=v[currentUser];if(old===type){toast('Bạn đã bình chọn mục này rồi.');return}if(old)v[old]=Math.max(0,(v[old]||0)-1);v[type]=(v[type]||0)+1;v[currentUser]=type;all[key]=v;localStorage.setItem('stt_votes',JSON.stringify(all));renderBuilds();renderTips();toast('Đã ghi nhận bình chọn!')}
+function renderTips(){const votes=getVotes();const extra=heroSpecific[selectedHero]||'Luôn ưu tiên bảo vệ đồng đội chủ lực và giữ vị trí phù hợp với tầm kỹ năng của bạn.';const tips=generalTips.slice(0,9).concat([['Mẹo riêng cho '+selectedHero,extra]]);$('tipsGrid').innerHTML=tips.map((t,i)=>`<article class="tip-card"><div class="tip-no">${String(i+1).padStart(2,'0')}</div><div><h4>${t[0]}</h4><p>${t[1]}</p></div><div class="tip-actions">${(()=>{const k=selectedHero+'-t'+i,v=votes[k]||{like:0,dislike:0},m=currentUser&&v[currentUser];return `<div class="vote"><button class="${m==='like'?'chosen':''}" onclick="vote('${k}','like')">👍 ${v.like||0}</button><button class="${m==='dislike'?'chosen':''}" onclick="vote('${k}','dislike')">👎 ${v.dislike||0}</button></div>`})()}</div></article>`).join('')}
+function vote(key,type){if(!currentUser){toast('Bạn cần đăng nhập để bình chọn.');openAuth('login');return}
+ if(ONLINE){const by=(liveVotes[key]??={}),old=by[session.id],next=old===type?null:type;
+  if(next)by[session.id]=next;else delete by[session.id];renderBuilds();renderTips();
+  api('vote',{key,type:next}).then(()=>{toast(next?'Đã ghi nhận bình chọn!':'Đã bỏ bình chọn.');refreshVotes()})
+   .catch(e=>{toast(e.message);if(e.status===401)logout();refreshVotes()});return}
+ let all=getVotes(),v=all[key]||{like:0,dislike:0};let old=v[currentUser];if(old===type){v[type]=Math.max(0,(v[type]||0)-1);delete v[currentUser]}else{if(old)v[old]=Math.max(0,(v[old]||0)-1);v[type]=(v[type]||0)+1;v[currentUser]=type}all[key]=v;localStorage.setItem('stt_votes',JSON.stringify(all));renderBuilds();renderTips();toast(old===type?'Đã bỏ bình chọn.':'Đã ghi nhận bình chọn!')}
 function openAuth(mode){authMode=mode;$('authModal').classList.add('show');switchAuth(mode)}
 function closeAuth(){$('authModal').classList.remove('show')}
 function switchAuth(mode){authMode=mode;$('authTitle').textContent=mode==='login'?'ĐĂNG NHẬP':'TẠO TÀI KHOẢN';$('authSubmit').textContent=mode==='login'?'ĐĂNG NHẬP':'ĐĂNG KÝ TÀI KHOẢN';$('loginTab').classList.toggle('active',mode==='login');$('registerTab').classList.toggle('active',mode==='register')}
-$('authForm').addEventListener('submit',e=>{e.preventDefault();const u=$('authUser').value.trim(),p=$('authPass').value,users=getUsers();if(authMode==='register'){if(users[u])return toast('Tên tài khoản đã tồn tại.');users[u]=p;localStorage.setItem('stt_users',JSON.stringify(users));currentUser=u;toast('Tạo tài khoản thành công!')}else{if(users[u]!==p)return toast('Tên tài khoản hoặc mật khẩu chưa đúng.');currentUser=u;toast('Đăng nhập thành công!')}closeAuth();renderAccount();renderBuilds();renderTips();renderSubmissions()});
+$('authForm').addEventListener('submit',e=>{e.preventDefault();const u=$('authUser').value.trim(),p=$('authPass').value;
+ if(ONLINE){const btn=$('authSubmit');btn.disabled=true;
+  api(authMode==='register'?'register':'login',{user:u,pass:p}).then(d=>{
+   session={user:d.user,id:d.id,token:d.token};localStorage.setItem('stt_session',JSON.stringify(session));currentUser=d.user;
+   closeAuth();$('authForm').reset();renderAccount();renderBuilds();renderTips();renderSubmissions();
+   toast(authMode==='register'?'Tạo tài khoản thành công!':'Đăng nhập thành công!');
+  }).catch(err=>toast(err.message)).finally(()=>btn.disabled=false);return}
+ const users=getUsers();if(authMode==='register'){if(users[u])return toast('Tên tài khoản đã tồn tại.');users[u]=p;localStorage.setItem('stt_users',JSON.stringify(users));currentUser=u;toast('Tạo tài khoản thành công!')}else{if(users[u]!==p)return toast('Tên tài khoản hoặc mật khẩu chưa đúng.');currentUser=u;toast('Đăng nhập thành công!')}closeAuth();renderAccount();renderBuilds();renderTips();renderSubmissions()});
 function renderAccount(){if(!currentUser){$('accountArea').innerHTML=`<button class="btn ghost" onclick="openAuth('login')">ĐĂNG NHẬP</button><button class="btn primary" onclick="openAuth('register')">TẠO TÀI KHOẢN</button>`;return}$('accountArea').innerHTML=`<span style="font-size:10px;color:var(--cyan)">● ${currentUser}</span><button class="btn ghost" onclick="logout()">ĐĂNG XUẤT</button>`}
-function logout(){currentUser=null;renderAccount();renderBuilds();renderTips();renderSubmissions();toast('Đã đăng xuất.')}
+function logout(){session=null;localStorage.removeItem('stt_session');currentUser=null;renderAccount();renderBuilds();renderTips();renderSubmissions();toast('Đã đăng xuất.')}
 $('contributionForm').addEventListener('submit',e=>{e.preventDefault();if(!currentUser){toast('Đăng nhập trước khi gửi đóng góp.');openAuth('login');return}const rank=$('rank').value,stars=Number($('stars').value),wins=Number($('wins').value),file=$('evidence').files[0];const rankOk=['Cao Thủ','Chiến Tướng','Thách Đấu'].includes(rank)&&stars>=30;if(!rankOk){toast('Chưa đủ điều kiện: cần Cao Thủ 30 sao trở lên.');return}if(wins<5){toast('Cần tối thiểu 5 trận thắng ở mốc rank yêu cầu.');return}if(!file||!file.type.startsWith('video/')){toast('Vui lòng chọn tệp video chứng cứ.');return}const subs=getSubs();subs.unshift({id:Date.now(),user:currentUser,game:$('gameName').value.trim(),rank,stars,wins,type:$('contribType').value,proposal:$('proposal').value.trim(),file:file.name,status:'Chờ ban quản trị xét duyệt'});localStorage.setItem('stt_subs',JSON.stringify(subs));e.target.reset();renderSubmissions();toast('Đã gửi đề xuất vào hàng chờ kiểm duyệt!')});
 function renderSubmissions(){const subs=getSubs().filter(s=>s.user===currentUser);if(!currentUser){$('submissionList').innerHTML='<div class="section-kicker">LỊCH SỬ ĐỀ XUẤT CỦA BẠN</div><div class="empty">Đăng nhập để xem lịch sử đề xuất.</div>';return}$('submissionList').innerHTML='<div class="section-kicker">LỊCH SỬ ĐỀ XUẤT CỦA BẠN</div>'+(subs.length?subs.map(s=>`<div class="submission"><strong>${s.type}</strong> — ${s.status}<br>${s.game} • ${s.rank} ${s.stars} sao • ${s.wins} trận thắng<br><span>Video: ${s.file}</span></div>`).join(''):'<div class="empty">Chưa có đề xuất nào được gửi.</div>')}
 renderHeroes();renderHeroArt();renderProfile();renderBuilds();renderTips();renderAccount();renderSubmissions();
+if(location.protocol!=='file:'){
+ refreshVotes().then(()=>{
+  if(!ONLINE){console.info('Không có máy chủ /api → chế độ lưu trên trình duyệt (không đồng bộ).');return}
+  $('authNote').textContent='Tài khoản và bình chọn được lưu trên máy chủ: đăng nhập trên máy nào cũng thấy như nhau. Không dùng lại mật khẩu thật của bạn.';
+  if(session){currentUser=session.user;renderAccount();renderBuilds();renderTips();renderSubmissions()}
+  setInterval(()=>{if(!document.hidden)refreshVotes()},5000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refreshVotes()});
+ });
+}
 </script>
 </body></html>
